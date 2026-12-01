@@ -45,9 +45,43 @@
     const body = new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n', JSON.stringify(metadata), '\r\n--'+boundary+'\r\nContent-Type: '+metadata.mimeType+'\r\n\r\n',content,'\r\n--'+boundary+'--'],{type:'multipart/related; boundary='+boundary});
     return (await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {method:'POST',body})).json();
   }
+  function setNavEnabled(enabled) {
+    document.querySelectorAll('#shell-nav button').forEach(button => {
+      button.disabled = !enabled;
+      if (!enabled) button.classList.remove('active');
+    });
+  }
+  function syncNav() {
+    let current = '';
+    try { current = $('workspace').contentWindow.location.pathname.split('/').pop() || 'index.html'; } catch { /* 로드 전 */ }
+    document.querySelectorAll('#shell-nav button').forEach(button => button.classList.toggle('active', button.dataset.page === current));
+  }
+  function navigate(page) {
+    const frame = $('workspace');
+    if (!frame.getAttribute('src')) return;
+    let path = '';
+    try { path = frame.contentWindow.location.pathname.split('/').pop() || ''; } catch { /* 로드 전 */ }
+    if (path === page) return;
+    frame.src = page;
+  }
+  // 셸 안에서는 각 페이지의 좌측 메뉴를 숨겨 메뉴가 한 번만 보이게 한다(좁은 화면은 페이지 자체 메뉴 유지).
+  function markEmbedded() {
+    try {
+      const doc = $('workspace').contentDocument;
+      if (!doc || !doc.body) return;
+      doc.body.classList.add('page-embedded');
+      if (!doc.getElementById('cites-shell-style')) {
+        const style = doc.createElement('style');
+        style.id = 'cites-shell-style';
+        style.textContent = '@media (min-width:761px){body.page-embedded .app{grid-template-columns:1fr}body.page-embedded aside{display:none}}';
+        doc.head.append(style);
+      }
+    } catch { /* 다른 출처면 무시 */ }
+  }
   function showWorkspace() {
-    $('welcome').hidden = true; $('workspace').hidden = false; $('account-panel').hidden = false;
-    $('login').hidden = true; $('refresh-page').hidden = false;
+    $('welcome').hidden = true; $('workspace').hidden = false; $('account-panel').hidden = false; $('side-account').hidden = false;
+    $('conn').classList.add('on'); $('login').hidden = true; $('refresh-page').hidden = false;
+    setNavEnabled(true);
     if (!$('workspace').getAttribute('src')) $('workspace').src = 'index.html?account=1'; else $('workspace').contentWindow.location.replace('index.html?account=1');
   }
   function refreshWorkspacePage() {
@@ -74,7 +108,7 @@
     } catch { /* not ready yet */ }
   }
   $('workspace').addEventListener('load', () => {
-    syncFrameHeight();
+    markEmbedded(); syncNav(); syncFrameHeight();
     clearInterval(framePollTimer);
     framePollTimer = setInterval(syncFrameHeight, 400);
   });
@@ -134,6 +168,7 @@
       base = result.id; mergeParents = null; dirty = epoch !== currentEpoch;
       const tips = heads(await list('snapshot'));
       if (tips.length > 1) { showConflict(tips); return; }
+      $('saved-at').textContent = '마지막 저장 ' + new Date().toLocaleTimeString('ko-KR', { hour:'2-digit', minute:'2-digit' });
       status(dirty ? '추가 변경 저장 대기 중…' : '계정에 저장 완료');
     } catch(error) {
       if (error.code === 'NEED_SIGNIN') { authBlocked = true; showReconnect(error.message); }
@@ -168,6 +203,10 @@
     } catch (error) { status('삭제하지 못했습니다: '+error.message,true); }
     finally { busy = false; }
   }
+  document.querySelectorAll('#shell-nav button').forEach(button => {
+    button.disabled = true;
+    button.addEventListener('click', () => navigate(button.dataset.page));
+  });
   $('refresh-page').onclick = refreshWorkspacePage;
   $('save').onclick = save;
   $('export').onclick = exportRecords;
@@ -185,7 +224,7 @@
     if (dirty && !confirm('계정에 저장되지 않은 변경이 있습니다. 기록을 내려받았나요? 로그아웃하면 이 변경은 사라집니다.')) return;
     clearTimeout(timer); clearInterval(framePollTimer); session.signOut(); authBlocked=false; userId='';state={};base='';dirty=false;locked=true;assetFiles.clear();mergeParents=null;
     $('workspace').removeAttribute('src');$('workspace').hidden=true;$('welcome').hidden=false;$('conflicts').hidden=true;$('identity').textContent='';
-    $('login').hidden=false; $('login').textContent='Google 계정으로 로그인'; $('refresh-page').hidden=true; $('account-panel').hidden=true; status('로그아웃했습니다.');
+    $('login').hidden=false; $('login').textContent='Google 계정으로 계속'; $('refresh-page').hidden=true; $('account-panel').hidden=true; $('side-account').hidden=true; $('conn').classList.remove('on'); $('saved-at').textContent=''; setNavEnabled(false); status('로그아웃했습니다.');
   };
   window.addEventListener('beforeunload',event=>{if(dirty||busy){event.preventDefault();event.returnValue='';}});
   function showReconnect(message) {
@@ -224,6 +263,7 @@
     $('login').onclick = () => startLogin(false);
     if (session.preferred()) { status('이전 로그인 정보를 확인하는 중…'); startLogin(true); return; }
     const saved = session.email();
+    if (saved) { $('account-hint').textContent = saved + ' 계정으로 이어서 사용할 수 있습니다.'; $('login').textContent = saved + ' 계정으로 계속'; }
     status(saved ? saved + ' 계정으로 이어서 사용할 수 있습니다.' : 'Google 계정으로 로그인해 주세요.');
   };
 })();
