@@ -1,10 +1,8 @@
 (() => {
-  const CLIENT_ID = '815518831853-jm9apbu6j94cndmvqpk28i879mor0v91.apps.googleusercontent.com';
-  const SCOPES = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
+  const session = window.CitesGoogle;
   const apiRoot = 'https://www.googleapis.com/drive/v3/files';
   const $ = id => document.getElementById(id);
-  let token = '', expires = 0, userId = '', tokenClient, state = {}, base = '', dirty = false, busy = false, timer, epoch = 0, locked = true, autoTried = false;
-  let pendingLogin = null;
+  let userId = '', state = {}, base = '', dirty = false, busy = false, timer, epoch = 0, locked = true, authBlocked = false;
   const assetFiles = new Map();
   const keys = CitesCloudPackage.keys;
   const status = (message, error = false) => { $('status').textContent = message; $('status').classList.toggle('error', error); };
@@ -19,11 +17,14 @@
   };
   window.CitesAccountStorage = storage;
   async function request(url, options = {}) {
-    if (!token || Date.now() >= expires) throw new Error('로그인 연결이 만료되었습니다. Google 계정으로 다시 연결해 주세요.');
-    const response = await fetch(url, {...options, headers:{Authorization:'Bearer ' + token, ...options.headers}});
+    const response = await session.api(url, options);
     if (!response.ok) {
-      if (response.status === 401) expires = 0;
       const body = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        const error = new Error('로그인 연결이 만료되었습니다. Google 계정으로 다시 연결해 주세요.');
+        error.code = 'NEED_SIGNIN';
+        throw error;
+      }
       throw new Error(body.error?.message || 'Google Drive 요청 실패 (' + response.status + ')');
     }
     return response;
@@ -45,7 +46,7 @@
     return (await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {method:'POST',body})).json();
   }
   function showWorkspace() {
-    $('welcome').hidden = true; $('workspace').hidden = false;
+    $('welcome').hidden = true; $('workspace').hidden = false; $('account-panel').hidden = false;
     $('login').hidden = true; $('refresh-page').hidden = false;
     if (!$('workspace').getAttribute('src')) $('workspace').src = 'index.html?account=1'; else $('workspace').contentWindow.location.replace('index.html?account=1');
   }
@@ -109,7 +110,8 @@
   let mergeParents = null;
   async function save() {
     if (busy || !dirty) return;
-    if (locked || !token || Date.now() >= expires) { clearTimeout(timer); timer = setTimeout(save, 1200); return; }
+    if (authBlocked) { clearTimeout(timer); return; }
+    if (locked) { clearTimeout(timer); timer = setTimeout(save, 1200); return; }
     busy = true; $('save').disabled = true; const currentEpoch = epoch;
     try {
       status('계정에 저장 중…');
@@ -133,8 +135,11 @@
       const tips = heads(await list('snapshot'));
       if (tips.length > 1) { showConflict(tips); return; }
       status(dirty ? '추가 변경 저장 대기 중…' : '계정에 저장 완료');
-    } catch(error) { status('저장하지 못했습니다: '+error.message+' · 현재 기록은 내려받기로 보관할 수 있습니다.',true); }
-    finally { busy = false; $('save').disabled = false; if (dirty) { clearTimeout(timer); timer = setTimeout(save,1200); } }
+    } catch(error) {
+      if (error.code === 'NEED_SIGNIN') { authBlocked = true; showReconnect(error.message); }
+      else status('저장하지 못했습니다: '+error.message+' · 현재 기록은 내려받기로 보관할 수 있습니다.',true);
+    }
+    finally { busy = false; $('save').disabled = false; if (dirty && !authBlocked) { clearTimeout(timer); timer = setTimeout(save,1200); } }
   }
   function exportRecords() {
     const data = {format:'cites-backup-v1',exportedAt:new Date().toISOString(),records:Object.fromEntries(keys.map(key=>[key,JSON.parse(state[key] || '[]')]))};
@@ -178,29 +183,47 @@
   $('logout').onclick = () => {
     if (busy) { status('저장이 끝난 뒤 로그아웃해 주세요.',true); return; }
     if (dirty && !confirm('계정에 저장되지 않은 변경이 있습니다. 기록을 내려받았나요? 로그아웃하면 이 변경은 사라집니다.')) return;
-    clearTimeout(timer); clearInterval(framePollTimer); token='';expires=0;userId='';state={};base='';dirty=false;locked=true;assetFiles.clear();mergeParents=null;
+    clearTimeout(timer); clearInterval(framePollTimer); session.signOut(); authBlocked=false; userId='';state={};base='';dirty=false;locked=true;assetFiles.clear();mergeParents=null;
     $('workspace').removeAttribute('src');$('workspace').hidden=true;$('welcome').hidden=false;$('conflicts').hidden=true;$('identity').textContent='';
-    $('login').hidden=false; $('refresh-page').hidden=true; $('account-panel').hidden=true; status('로그아웃했습니다.');
+    $('login').hidden=false; $('login').textContent='Google 계정으로 로그인'; $('refresh-page').hidden=true; $('account-panel').hidden=true; status('로그아웃했습니다.');
   };
   window.addEventListener('beforeunload',event=>{if(dirty||busy){event.preventDefault();event.returnValue='';}});
+  function showReconnect(message) {
+    $('login').hidden = false;
+    $('login').textContent = '🔄 Google 다시 연결';
+    status(message || 'Google 연결이 만료되었습니다. 위 버튼을 눌러 다시 연결해 주세요.', true);
+  }
+  function hideLogin() {
+    $('login').hidden = true;
+    $('login').textContent = 'Google 계정으로 로그인';
+  }
+  async function startLogin(silent) {
+    if (busy) return;
+    try {
+      status(silent ? '이전 로그인 정보를 확인하는 중…' : 'Google 계정에 연결하는 중…');
+      await session.getToken({ silent });
+      const identity = await session.identity();
+      if (userId && identity.sub !== userId) throw new Error('현재 계정과 다릅니다. 먼저 현재 기록을 저장하고 로그아웃해 주세요.');
+      const sameUser = userId === identity.sub;
+      userId = identity.sub; authBlocked = false;
+      session.remember();
+      $('identity').textContent = identity.email || 'Google 계정';
+      hideLogin();
+      if (sameUser) { locked = false; if (dirty) await save(); else status('계정에 다시 연결되었습니다.'); }
+      else await load();
+    } catch (error) {
+      $('login').hidden = false;
+      if (error.code !== 'NEED_SIGNIN') { $('login').textContent = 'Google 계정으로 로그인'; status(error.message, true); return; }
+      if (silent) { $('login').textContent = 'Google 계정으로 로그인'; status('Google 계정으로 로그인해 주세요.'); }
+      else showReconnect(error.message);
+    }
+  }
   window.citesAccountReady = () => {
-    tokenClient = google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,callback:async response=>{
-      if (response.error) { status(autoTried ? 'Google 계정으로 로그인해 주세요.' : 'Google 연결에 실패했습니다: '+response.error, Boolean(!autoTried)); return; }
-      try {
-        const nextToken = response.access_token;
-        const identityResponse = await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+nextToken}});
-        if (!identityResponse.ok) throw new Error('계정을 확인하지 못했습니다.');
-        const identity = await identityResponse.json(); if (!identity.sub) throw new Error('계정 식별 정보가 없습니다.');
-        if (userId && identity.sub !== userId) throw new Error('현재 계정과 다릅니다. 먼저 현재 기록을 저장하고 로그아웃해 주세요.');
-        token=nextToken; expires=Date.now()+Math.max(0,Number(response.expires_in)-30)*1000;
-        const reconnect = userId === identity.sub; userId=identity.sub;$('identity').textContent=identity.email || 'Google 계정';
-        localStorage.setItem('cites-account-preferred','1');
-        if (reconnect && dirty) { locked=false;await save(); } else await load();
-      } catch(error) {status(error.message,true);}
-    },error_callback:()=>status(autoTried ? 'Google 계정으로 로그인해 주세요.' : '로그인 창이 닫혔거나 열리지 않았습니다. 다시 눌러 주세요.', Boolean(!autoTried))});
-    $('login').disabled=false;
-    $('login').onclick=()=>{if(busy)return;tokenClient.requestAccessToken({prompt:userId?'':'select_account'});};
-    if (localStorage.getItem('cites-account-preferred')) { autoTried = true; status('이전 로그인 정보를 확인하는 중…'); tokenClient.requestAccessToken({prompt:''}); }
-    else status('Google 계정으로 로그인해 주세요.');
+    session.init();
+    $('login').disabled = false;
+    $('login').onclick = () => startLogin(false);
+    if (session.preferred()) { status('이전 로그인 정보를 확인하는 중…'); startLogin(true); return; }
+    const saved = session.email();
+    status(saved ? saved + ' 계정으로 이어서 사용할 수 있습니다.' : 'Google 계정으로 로그인해 주세요.');
   };
 })();

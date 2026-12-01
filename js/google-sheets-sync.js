@@ -1,6 +1,5 @@
 (() => {
-  const CLIENT_ID = '815518831853-jm9apbu6j94cndmvqpk28i879mor0v91.apps.googleusercontent.com';
-  const SYNC_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar.events';
+  const CitesGoogle = window.CitesGoogle;
   const SPREADSHEET_NAME = '사이테스 기록장 데이터';
   const sheetSpecs = [
     { title:'개체', key:'cites-animals', headers:['id','category','species','scientificName','name','status','statusDocumentId','sex','date','memo','drivePhotoId','drivePhotoUrl','createdAt'] },
@@ -8,13 +7,11 @@
     { title:'증식기록', key:'cites-breeding-records', headers:['id','animalId','motherId','fatherId','type','laidAt','hatchedAt','temperature','eggs','hatchlings','memo','photoName','drivePhotoId','drivePhotoUrl','createdAt'] }
   ];
   const transferKeys = ['cites-animals', 'cites-documents', 'cites-breeding-records', 'cites-shared-photos'];
-  let accessToken = '';
-  let tokenClient;
   const byId = id => document.querySelector(`#${id}`);
   const setStatus = message => { const status = byId('sync-status'); if (status) status.textContent = message; };
   const setBusy = (button, busy) => { if (button) button.disabled = busy; };
   const api = async (url, options = {}) => {
-    const response = await fetch(url, { ...options, headers:{ Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json', ...(options.headers || {}) } });
+    const response = await CitesGoogle.api(url, { ...options, headers:{ 'Content-Type':'application/json', ...(options.headers || {}) } });
     if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error?.message || 'Google 요청에 실패했습니다.');
     return response.status === 204 ? null : response.json();
   };
@@ -53,7 +50,7 @@
     const file = dataUrlToBlob(dataUrl);
     const metadata = JSON.stringify({ name, parents:[folderId] });
     const body = new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${file.type}\r\n\r\n`, file, `\r\n--${boundary}--`], { type:`multipart/related; boundary=${boundary}` });
-    const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method:'POST', headers:{ Authorization:`Bearer ${accessToken}`, 'Content-Type':`multipart/related; boundary=${boundary}` }, body });
+    const response = await CitesGoogle.api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method:'POST', headers:{ 'Content-Type':`multipart/related; boundary=${boundary}` }, body });
     if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error?.message || 'Drive 파일 업로드에 실패했습니다.');
     return response.json();
   };
@@ -143,17 +140,11 @@
     setStatus('Google 계정이 연결되었습니다. 필요한 항목을 백업할 수 있습니다.');
   };
   const requestAccess = callback => {
-    const request = prompt => {
-      tokenClient.callback = response => {
-        if (response.error) {
-          if (prompt === '' && ['interaction_required', 'consent_required'].includes(response.error)) { request('consent'); return; }
-          setStatus('Google 연결이 취소되었거나 허용되지 않았습니다.'); return;
-        }
-        accessToken = response.access_token; showConnected(); callback?.();
-      };
-      tokenClient.requestAccessToken({ prompt });
-    };
-    request('');
+    CitesGoogle.getToken({ silent:true })
+      .then(() => { showConnected(); callback?.(); })
+      .catch(error => setStatus(error.code === 'NEED_SIGNIN'
+        ? 'Google 연결이 취소되었거나 허용되지 않았습니다. 다시 눌러 주세요.'
+        : `Google 연결에 실패했습니다: ${error.message}`));
   };
   const setCalendarMessage = message => { const target = byId('calendar-message'); if (target) target.textContent = message; };
   const escapeHtml = value => String(value || '').replace(/[&<>'"]/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' })[character]);
@@ -221,9 +212,11 @@
     } catch (error) { setCalendarMessage(`일정을 추가하지 못했습니다: ${error.message}`); }
   };
   const requestCalendarAccess = () => {
-    if (!tokenClient) { setCalendarMessage('Google 로그인 준비가 끝날 때까지 잠시 기다려 주세요.'); return; }
-    if (accessToken) { createCalendarEvent(); return; }
-    requestAccess(createCalendarEvent);
+    CitesGoogle.getToken({ silent:true })
+      .then(createCalendarEvent)
+      .catch(error => setCalendarMessage(error.code === 'NEED_SIGNIN'
+        ? 'Google 연결이 필요합니다. 데이터 관리에서 Google 계정을 연결한 뒤 다시 시도해 주세요.'
+        : `일정을 추가하지 못했습니다: ${error.message}`));
   };
   const deleteCalendarEvent = eventId => {
     if (!confirm('이 일정을 Google Calendar와 기록장에서 삭제할까요?')) return;
@@ -241,8 +234,7 @@
         setCalendarMessage(`일정을 삭제하지 못했습니다: ${error.message}`);
       }
     };
-    if (accessToken) { remove(); return; }
-    requestAccess(remove);
+    remove();
   };
   const setupCalendar = () => {
     const form = byId('calendar-form');
@@ -294,7 +286,7 @@
     const sync = byId('google-sync');
     const drive = byId('google-drive');
     const restoreButton = byId('google-restore');
-    tokenClient = google.accounts.oauth2.initTokenClient({ client_id:CLIENT_ID, scope:SYNC_SCOPES, callback:'' });
+    CitesGoogle.init();
     connect.disabled = false; connect.textContent = 'Google 계정 연결';
     connect.addEventListener('click', () => requestAccess());
     sync.addEventListener('click', () => requestAccess(backup));
