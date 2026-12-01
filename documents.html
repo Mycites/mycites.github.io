@@ -121,8 +121,8 @@
     <p class="notice" id="storage-notice">이 화면은 개인 기록 관리용입니다. 법률·행정 판단을 대신하지 않으며, 파일은 현재 브라우저에만 저장됩니다.</p>
   </main>
   <script src="js/storage-bridge.js"></script>
-  <script src="js/record-store.js?v=20261201d"></script>
-  <script src="js/document-links.js?v=20261201d"></script>
+  <script src="js/record-store.js?v=20261201e"></script>
+  <script src="js/document-links.js?v=20261201e"></script>
   <script src="js/animal-photos.js"></script>
   <script>
     if (window.CitesAccountMode) document.querySelector('#storage-notice').textContent = '이 화면은 개인 기록 관리용입니다. 법률·행정 판단을 대신하지 않으며, 기록은 로그인한 Google 계정의 Drive에 저장됩니다.';
@@ -247,6 +247,8 @@
         : `· 선택 ${current}마리 / 서류 ${required}마리`;
     };
     const renderAnimalChecks = () => { checks.innerHTML = animals.length ? animals.map(animal => `<label class="animal-check"><input type="checkbox" name="document-animal" value="${escapeHtml(animal.id)}"><span class="animal-choice-text"><strong title="${escapeHtml(animal.name)}">${escapeHtml(animal.name)}</strong><small title="${escapeHtml(animal.species)}">${escapeHtml(animal.species)}</small></span></label>`).join('') : '<p class="helper">등록된 개체가 없습니다. 개체 없이 수량만 처리해도 됩니다.</p>'; checks.querySelectorAll('input').forEach(input => input.addEventListener('change', updateSelection)); };
+    const pendingToast = sessionStorage.getItem('cites-toast');
+    if (pendingToast) { sessionStorage.removeItem('cites-toast'); alert(pendingToast); }
     document.querySelector('#document-toggle').addEventListener('click', () => { editingId = null; editingSnapshot = null; form.reset(); document.querySelector('#existing-file-reextract')?.remove(); document.querySelector('#document-kind').disabled = false; entries.replaceChildren(); form.querySelector('button[type=submit]').textContent = '서류 저장'; form.classList.add('open'); renderAnimalChecks(); addSpeciesEntry(); updateKind(false); updateSelection(); });
     function updateKind(rebuild = true) {
       const kind = document.querySelector('#document-kind').value;
@@ -260,23 +262,29 @@
         ? (editing ? '종류와 처리 내용은 수정할 수 없습니다.' : '동물 등록 없이 종·수량만 넣어도 원본 서류에서 차감됩니다.')
         : '보유 동물의 근거 서류입니다.';
       const currentDocs = JSON.parse(CitesStorage.getItem('cites-documents') || '[]');
+      const editingDoc = editing ? currentDocs.find(item => item.id === editingId) : null;
+      const numberMode = !editingDoc || !(editingDoc.animalIds || []).length;
       checks.querySelectorAll('input').forEach(input => {
         const animal = animals.find(item => item.id === input.value);
         const eligible = ['보유 중', '양도 예정'].includes(animal?.status) && currentDocs.some(doc => !CitesRecords.isEvent(doc) && (doc.animalIds || []).includes(input.value));
-        input.disabled = editing;
+        input.disabled = event && editing;   // 처리된 개체가 있는 양도·폐사 서류는 개체를 바꿀 수 없다
         input.closest('label').hidden = event && !editing && !eligible;
         if (event && !editing && !eligible) input.checked = false;
       });
       const speciesField = entries.parentElement;
       speciesField.hidden = false;
       const selectedAnimals = animals.filter(animal => [...checks.querySelectorAll('input:checked')].some(input => input.value === animal.id));
-      const autoEntries = event && selectedAnimals.length > 0;
-      speciesField.querySelectorAll('input,button').forEach(input => input.disabled = editing || autoEntries);
+      const autoEntries = event && !editing && selectedAnimals.length > 0;
+      const locked = editing && event && !numberMode;
+      speciesField.querySelectorAll('input,button').forEach(input => input.disabled = locked || autoEntries);
       document.querySelector('#event-source-field').hidden = !event;
-      if (event && !editing) {
+      if (event) {
         const sourceSelect = document.querySelector('#event-source');
-        const sources = currentDocs.filter(doc => !CitesRecords.isEvent(doc) && remainingQuantity(doc) > 0);
+        const currentSourceId = editingDoc?.sourceDocumentId || '';
+        const sources = currentDocs.filter(doc => !CitesRecords.isEvent(doc) && (remainingQuantity(doc) > 0 || doc.id === currentSourceId));
         sourceSelect.innerHTML = '<option value="">자동 (종명이 같은 서류에서 차감)</option>' + sources.map(doc => `<option value="${escapeHtml(doc.id)}">${escapeHtml(doc.title)} · 남은 ${remainingQuantity(doc)}마리</option>`).join('');
+        sourceSelect.value = currentSourceId;
+        sourceSelect.disabled = locked;
       }
       if (autoEntries && rebuild) {
         entries.replaceChildren(); CitesRecords.eventSpecies(selectedAnimals).forEach(addSpeciesEntry);
@@ -338,6 +346,7 @@
       const doc = JSON.parse(CitesStorage.getItem('cites-documents') || '[]').find(item => item.id === edit.dataset.editDocument);
       if (!doc) { alert('서류를 찾을 수 없습니다. 새로고침해 주세요.'); return; }
       form.reset(); editingId = doc.id; editingSnapshot = JSON.stringify(doc); entries.replaceChildren();
+      const fold = document.querySelector('details.fold'); if (fold) fold.open = Boolean((doc.animalIds || []).length);
       document.querySelector('#document-kind').value = doc.kind || 'acquisition'; document.querySelector('#document-kind').disabled = true;
       document.querySelector('#document-title').value = doc.title || '';
       document.querySelector('#document-reference').value = doc.reference || '';
@@ -371,7 +380,7 @@
         const quantity = input.speciesEntries.reduce((total, entry) => total + (Number.isInteger(entry.count) ? entry.count : 0), 0);
         const message = input.animalIds.length
           ? '선택한 동물 ' + input.animalIds.length + '마리를 ' + label + ' 상태로 변경하고 원래 서류에 수량 감소를 기록할까요?'
-          : '수량 ' + quantity + '마리를 ' + label + ' 처리하고 원본 서류에서 차감할까요?';
+          : '수량 ' + quantity + '마리를 ' + label + ' 처리하고 원본 서류에서 차감할까요?\n원본 수량이 0이 되면 연결된 등록 개체도 함께 삭제됩니다.';
         if (!confirm(message)) return;
       }
       const submit = form.querySelector('button[type=submit]'); submit.disabled = true;
@@ -385,7 +394,9 @@
           const fresh = JSON.parse(CitesStorage.getItem('cites-documents') || '[]').find(item => item.id === input.id);
           if (JSON.stringify(fresh) !== editingSnapshot) throw new Error('다른 화면에서 서류가 변경되었습니다. 새로고침한 뒤 다시 수정해 주세요.');
         }
-        CitesRecords.saveDocument(input, editing); location.reload();
+        const removed = CitesRecords.saveDocument(input, editing);
+        if (removed?.length) sessionStorage.setItem('cites-toast', `수량이 모두 소진되어 연결 개체 ${removed.length}마리(${removed.join(', ')})를 함께 삭제했습니다.`);
+        location.reload();
       } catch (error) { alert(error.message); submit.disabled = false; }
     });
     function loadAnimals() { return JSON.parse(CitesStorage.getItem('cites-animals') || '[]'); }
