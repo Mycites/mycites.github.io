@@ -15,6 +15,17 @@
     });
     return [...groups.values()];
   }
+  // 원본 서류에서 해당 종이 아직 차감되지 않고 남은 수량
+  function remainingFor(source, entry) {
+    const sourceEntry = entriesOf(source).find(item => item.species && normalize(item.species) === normalize(entry.species));
+    if (!sourceEntry) return 0;
+    const changes = source.quantityChanges || [];
+    const usedForSpecies = changes.filter(change => normalize(change.species) === normalize(sourceEntry.species)).reduce((sum, change) => sum + Number(change.count || 0), 0);
+    const usedTotal = changes.reduce((sum, change) => sum + Number(change.count || 0), 0);
+    const perSpecies = Number(sourceEntry.count) - usedForSpecies;
+    const total = Number(source.initialCount ?? entriesOf(source).reduce((sum, item) => sum + Number(item.count || 0), 0)) - usedTotal;
+    return Math.max(0, Math.min(perSpecies, total));
+  }
   function write(changes) {
     const previous = Object.fromEntries(Object.keys(changes).map(key => [key, CitesStorage.getItem(key)]));
     const written = [];
@@ -43,7 +54,41 @@
         write({ 'cites-documents':documents.map(item => item.id === doc.id ? doc : item) });
         return;
       }
-      if (!doc.animalIds.length) throw new Error('양도·폐사 처리할 동물을 선택해 주세요.');
+      if (!doc.animalIds.length) {
+        // 동물을 고르지 않고 수량으로만 처리: 종별 수량을 원본 서류에서 차감한다.
+        const entries = (doc.speciesEntries || []).map(entry => ({
+          species: String(entry.species || '').trim(),
+          scientificName: String(entry.scientificName || '').trim(),
+          count: Number(entry.count),
+        }));
+        if (!entries.length || entries.some(entry => !entry.species || !Number.isInteger(entry.count) || entry.count < 1)) throw new Error('종명과 수량을 확인해 주세요.');
+        if (new Set(entries.map(entry => normalize(entry.species))).size !== entries.length) throw new Error('같은 종명은 한 줄로 합쳐 주세요.');
+        const sources = documents.filter(source => !isEvent(source));
+        if (doc.sourceDocumentId && !sources.some(source => source.id === doc.sourceDocumentId)) throw new Error('차감할 원본 서류를 찾지 못했습니다. 새로고침한 뒤 다시 선택해 주세요.');
+        // 자동일 때는 먼저 등록한 서류부터 차감한다.
+        const targets = doc.sourceDocumentId ? sources.filter(source => source.id === doc.sourceDocumentId) : [...sources].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+        const reason = doc.kind === 'transfer' ? '양도' : '폐사';
+        for (const entry of entries) {
+          const matched = targets.filter(source => entriesOf(source).some(item => item.species && normalize(item.species) === normalize(entry.species)));
+          const available = matched.reduce((sum, source) => sum + remainingFor(source, entry), 0);
+          if (available < entry.count) throw new Error(`${entry.species}: 차감할 수량이 부족합니다(남은 ${available}마리). 원본 서류의 남은 수량을 확인하거나 새 서류로 등록해 주세요.`);
+          let needed = entry.count;
+          for (const source of matched) {
+            if (needed < 1) break;
+            const remaining = remainingFor(source, entry);
+            if (remaining < 1) continue;
+            const count = Math.min(remaining, needed);
+            source.quantityChanges = [...(source.quantityChanges || []), { id:doc.id + ':' + entry.species + ':' + source.id, eventDocumentId:doc.id, species:entry.species, count, reason, createdAt:new Date().toISOString() }];
+            needed -= count;
+          }
+        }
+        doc.effects = [];
+        doc.speciesEntries = entries;
+        doc.initialCount = entries.reduce((sum, entry) => sum + entry.count, 0);
+        doc.species = entries.map(entry => entry.species).join(', ');
+        write({ 'cites-documents':[doc, ...documents] });
+        return;
+      }
       doc.effects = [];
       const targetStatus = doc.kind === 'transfer' ? '양도 완료' : '폐사';
       const selected = doc.animalIds.map(id => animals.find(animal => animal.id === id));
