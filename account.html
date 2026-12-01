@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>계정 로그인 | 사이테스 기록장</title>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>사이테스 기록장</title>
 <style>
 :root{--forest:#123f35;--green:#18755d;--mint:#eaf6ef;--cream:#fbfaf5;--ink:#18352d;--muted:#687b74;--line:#deebe4}
 *{box-sizing:border-box}
@@ -9,7 +9,7 @@ button{padding:9px 13px;border:1px solid #bcd6c9;border-radius:8px;background:#f
 button:disabled{opacity:.5;cursor:wait}
 button.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:750}
 .shell{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr);align-items:start}
-.shell-side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:20px;padding:22px 14px;color:#eaf7f0;background:var(--forest)}
+.shell-side{position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:18px;padding:20px 14px;color:#eaf7f0;background:var(--forest)}
 .brand{display:flex;align-items:center;gap:10px;padding:0 8px;font-weight:800;font-size:1.05rem}
 .brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;color:var(--forest);background:#bfe4d2;font-size:1.25rem}
 #shell-nav{display:grid;gap:4px}
@@ -17,23 +17,25 @@ button.primary{background:var(--green);border-color:var(--green);color:#fff;font
 #shell-nav button:hover:enabled{color:#fff;background:#297d66}
 #shell-nav button.active{color:#fff;background:#297d66;font-weight:750}
 #shell-nav button:disabled{color:#7fa295;cursor:not-allowed}
-.side-block{display:grid;gap:2px;padding-top:12px;border-top:1px solid #2c6a58}
-.side-block button{display:block;width:100%;text-align:left;padding:9px 12px;border:0;border-radius:8px;color:#b8d9ca;background:transparent;font-size:.85rem}
-.side-block button:hover{color:#fff;background:#297d66}
-.side-block button.danger{color:#e5b0a2}
-.side-block button.danger:hover{color:#fff;background:#8b4433}
-.side-account{margin-top:auto;display:grid;gap:8px;padding:12px;border-radius:12px;background:#1a4d41;font-size:.78rem;color:#b8d9ca;line-height:1.5}
-.side-account b{color:#fff;font-size:.82rem;word-break:break-all}
-.side-account button{border:1px solid #398a74;background:transparent;color:#d1e5db;padding:7px 10px;font-size:.8rem}
-.shell-main{display:flex;flex-direction:column;min-width:0;min-height:100vh}
-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 20px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-#status{flex:1 1 240px;font-size:.86rem;color:var(--muted)}
-#status.error{color:#b42318}
-#conn{display:none;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;background:var(--mint);color:#17634e;font-size:.8rem;font-weight:750}
-#conn.on{display:inline-flex}
-#saved-at{color:var(--muted);font-size:.78rem;white-space:nowrap}
-#welcome{width:100%;max-width:760px;margin:40px auto;padding:0 20px}
-.card{padding:30px;border:1px solid var(--line);border-radius:20px;background:#fff}
+.side-foot{margin-top:auto;display:grid;gap:10px;padding-top:14px;border-top:1px solid #2c6a58}
+.side-account{display:grid;gap:6px;font-size:.75rem;color:#9dc0b1;line-height:1.45}
+.side-account b{color:#d7ece1;font-size:.76rem;font-weight:600;word-break:break-all}
+.side-account button{padding:7px 10px;border:1px solid #3f7d6b;background:transparent;color:#d7ece1;font-size:.8rem}
+.side-account button:hover{background:#297d66;color:#fff}
+.side-foot details{padding:0}
+.side-foot summary{padding:6px 4px;color:#8fb3a4;font-size:.76rem;cursor:pointer}
+.side-foot details[open] summary{color:#d7ece1}
+#account-panel{display:grid;gap:2px;padding-top:4px}
+#account-panel button{display:block;width:100%;text-align:left;padding:7px 9px;border:0;border-radius:7px;color:#b8d9ca;background:transparent;font-size:.78rem}
+#account-panel button:hover{color:#fff;background:#297d66}
+#account-panel button.danger{color:#e5b0a2}
+#account-panel button.danger:hover{color:#fff;background:#8b4433}
+#status{margin:0;color:#a8c8ba;font-size:.72rem;line-height:1.5}
+#status.error{color:#f0a99a}
+#saved-at{color:#6f9184;font-size:.7rem}
+.shell-main{min-width:0;min-height:100vh}
+#welcome{width:100%;min-height:100vh;display:grid;place-items:center;padding:28px 20px}
+.card{width:100%;max-width:680px;padding:30px;border:1px solid var(--line);border-radius:20px;background:#fff}
 .card h1{margin:0 0 14px;font-size:1.7rem;letter-spacing:-.045em}
 .card #login.big{width:100%;margin-top:20px;padding:15px;font-size:1.02rem;border-radius:12px}
 .card .alt{display:block;margin-top:14px;font-size:.85rem}
@@ -55,27 +57,28 @@ header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 20px
       <button type="button" data-page="breeding.html">🥚 증식 기록</button>
       <button type="button" data-page="documents.html">▤ 서류 · 사진</button>
     </nav>
-    <div id="account-panel" class="side-block" hidden>
-      <button type="button" id="save">지금 저장</button>
-      <button type="button" id="reload">최신 기록 불러오기</button>
-      <button type="button" id="migrate">이 기기의 기존 기록 가져오기</button>
-      <button type="button" id="export">현재 기록 파일 내려받기</button>
-      <button type="button" id="reset-device" class="danger">기기 기록 초기화</button>
-      <button type="button" id="reset-account" class="danger">Google 계정 데이터 초기화</button>
-    </div>
-    <div class="side-account" id="side-account" hidden>
-      <span>연결된 계정</span>
-      <b id="identity"></b>
-      <button type="button" id="logout">로그아웃</button>
+    <div class="side-foot">
+      <div class="side-account" id="side-account" hidden>
+        <b id="identity"></b>
+        <button type="button" id="logout">로그아웃</button>
+      </div>
+      <details id="data-tools">
+        <summary>데이터 관리</summary>
+        <div id="account-panel" hidden>
+          <button type="button" id="save">지금 저장</button>
+          <button type="button" id="reload">최신 기록 불러오기</button>
+          <button type="button" id="migrate">이 기기의 기존 기록 가져오기</button>
+          <button type="button" id="export">현재 기록 파일 내려받기</button>
+          <button type="button" id="refresh-page">페이지 새로고침</button>
+          <button type="button" id="reset-device" class="danger">기기 기록 초기화</button>
+          <button type="button" id="reset-account" class="danger">Google 계정 데이터 초기화</button>
+        </div>
+      </details>
+      <span id="saved-at"></span>
+      <p id="status" role="status">Google 연결 준비 중…</p>
     </div>
   </aside>
   <div class="shell-main">
-    <header>
-      <span id="status" role="status">Google 연결 준비 중…</span>
-      <span id="saved-at"></span>
-      <span id="conn">✅ 연결됨</span>
-      <button id="refresh-page" title="로그인은 유지한 채 지금 보는 페이지만 새로 불러옵니다" hidden>🔄 페이지 새로고침</button>
-    </header>
     <main id="welcome">
       <div class="card">
         <h1>어디서든 같은 사육 기록</h1>
@@ -89,4 +92,4 @@ header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 20px
     <iframe id="workspace" title="사육 기록 관리" hidden></iframe>
   </div>
 </div>
-<script src="js/cloud-package.js"></script><script src="js/google-session.js?v=20261201b"></script><script src="js/drive-account.js?v=20261201b"></script><script async src="https://accounts.google.com/gsi/client" onload="citesAccountReady()" onerror="document.getElementById('status').textContent='Google 연결을 불러오지 못했습니다. 네트워크를 확인하고 새로고침해 주세요.'"></script></body></html>
+<script src="js/cloud-package.js"></script><script src="js/google-session.js?v=20261201c"></script><script src="js/drive-account.js?v=20261201c"></script><script async src="https://accounts.google.com/gsi/client" onload="citesAccountReady()" onerror="document.getElementById('status').textContent='Google 연결을 불러오지 못했습니다. 네트워크를 확인하고 새로고침해 주세요.'"></script></body></html>

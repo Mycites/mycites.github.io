@@ -80,7 +80,7 @@
   }
   function showWorkspace() {
     $('welcome').hidden = true; $('workspace').hidden = false; $('account-panel').hidden = false; $('side-account').hidden = false;
-    $('conn').classList.add('on'); $('login').hidden = true; $('refresh-page').hidden = false;
+    $('login').hidden = true;
     setNavEnabled(true);
     if (!$('workspace').getAttribute('src')) $('workspace').src = 'index.html?account=1'; else $('workspace').contentWindow.location.replace('index.html?account=1');
   }
@@ -224,7 +224,7 @@
     if (dirty && !confirm('계정에 저장되지 않은 변경이 있습니다. 기록을 내려받았나요? 로그아웃하면 이 변경은 사라집니다.')) return;
     clearTimeout(timer); clearInterval(framePollTimer); session.signOut(); authBlocked=false; userId='';state={};base='';dirty=false;locked=true;assetFiles.clear();mergeParents=null;
     $('workspace').removeAttribute('src');$('workspace').hidden=true;$('welcome').hidden=false;$('conflicts').hidden=true;$('identity').textContent='';
-    $('login').hidden=false; $('login').textContent='Google 계정으로 계속'; $('refresh-page').hidden=true; $('account-panel').hidden=true; $('side-account').hidden=true; $('conn').classList.remove('on'); $('saved-at').textContent=''; setNavEnabled(false); status('로그아웃했습니다.');
+    $('login').hidden=false; $('login').textContent='Google 계정으로 계속'; $('account-panel').hidden=true; $('side-account').hidden=true; $('saved-at').textContent=''; setNavEnabled(false); status('로그아웃했습니다.');
   };
   window.addEventListener('beforeunload',event=>{if(dirty||busy){event.preventDefault();event.returnValue='';}});
   function showReconnect(message) {
